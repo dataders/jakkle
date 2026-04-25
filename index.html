@@ -469,7 +469,6 @@
 
     function moveBall(ball, dt) {
       const pace = state.slowTimer > 0 ? 0.74 : 1;
-      ball.vy += 380 * dt;
       ball.x += ball.vx * dt * pace;
       ball.y += ball.vy * dt * pace;
 
