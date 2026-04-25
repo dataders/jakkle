@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Face Breaker</title>
   <style>
     :root {
@@ -20,8 +20,10 @@
     body {
       width: 100vw;
       height: 100%;
+      min-height: 100dvh;
       margin: 0;
       overflow: hidden;
+      overscroll-behavior: none;
       background:
         linear-gradient(180deg, rgba(254, 244, 222, 0.12), transparent 44%),
         linear-gradient(180deg, #304f5b 0%, #142229 54%, #15100b 100%);
@@ -32,8 +34,8 @@
       grid-template-rows: auto 1fr;
       width: 100%;
       max-width: 100vw;
-      height: 100%;
-      padding: 8px;
+      height: 100dvh;
+      padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
       gap: 6px;
       overflow: hidden;
     }
@@ -56,6 +58,7 @@
 
     .stats {
       display: flex;
+      flex-wrap: wrap;
       gap: 18px;
       justify-self: center;
       color: #d7f7ee;
@@ -103,6 +106,9 @@
       max-width: 100%;
       height: 100%;
       touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
     }
 
     .overlay {
@@ -153,8 +159,14 @@
 
       .stats {
         justify-self: start;
-        gap: 10px;
-        font-size: 14px;
+        gap: 8px 10px;
+        font-size: 13px;
+        line-height: 1.05;
+      }
+
+      button {
+        width: 40px;
+        height: 40px;
       }
     }
   </style>
@@ -165,7 +177,7 @@
       <div class="brand">Face Breaker</div>
       <div class="stats">
         <span>Score <span id="score">0</span></span>
-        <span>Lives <span id="lives">3</span></span>
+        <span>Shots <span id="lives">5</span></span>
         <span>Level <span id="level">1</span></span>
         <span id="status">No meds</span>
       </div>
@@ -232,7 +244,7 @@
       height: 0,
       dpr: 1,
       score: 0,
-      lives: 3,
+      lives: 5,
       level: 1,
       running: false,
       paused: false,
@@ -249,6 +261,9 @@
       slowTimer: 0,
       keys: new Set(),
       pointerX: null,
+      pointerY: null,
+      dragging: false,
+      shotReady: true,
       paddle: { x: 0, y: 0, w: 116, h: 16, speed: 760 },
       ball: { x: 0, y: 0, r: 9, vx: 260, vy: -330 }
     };
@@ -261,7 +276,8 @@
       canvas.width = Math.floor(state.width * state.dpr);
       canvas.height = Math.floor(state.height * state.dpr);
       ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
-      state.paddle.w = Math.max(86, Math.min(138, state.width * 0.18));
+      const basePaddleRatio = state.width < 560 ? 0.3 : 0.18;
+      state.paddle.w = Math.max(92, Math.min(150, state.width * basePaddleRatio));
       state.paddle.h = 16;
       state.paddle.y = state.height - 44;
       state.paddle.x = clamp(state.paddle.x || state.width / 2 - state.paddle.w / 2, 12, state.width - state.paddle.w - 12);
@@ -320,7 +336,7 @@
 
     function resetGame() {
       state.score = 0;
-      state.lives = 3;
+      state.lives = 5;
       state.level = 1;
       state.running = false;
       state.paused = false;
@@ -332,7 +348,7 @@
       updateHud();
       resetBall();
       buildBricks();
-      showMessage(state.faceReady ? "Click To Smash" : "Drop Or Paste Face");
+      showMessage(state.faceReady ? "Aim And Shoot" : "Drop Or Paste Face");
       draw();
     }
 
@@ -344,17 +360,21 @@
       updateHud();
       resetBall();
       buildBricks();
-      showMessage("More Faces");
+      showMessage("Aim Again");
     }
 
     function resetBall() {
       state.ball.r = clamp(state.width * 0.011, 7, 10);
       state.ball.x = state.width / 2;
-      state.ball.y = state.height - 72;
+      state.ball.y = state.height - 42;
       const speed = (330 + state.level * 22) * 0.8;
       state.ball.vx = (Math.random() > 0.5 ? 1 : -1) * (speed * 0.72);
       state.ball.vy = -speed;
-      state.balls = [{ ...state.ball }];
+      state.balls = [];
+      state.shotReady = true;
+      state.running = false;
+      state.pointerX = state.width / 2;
+      state.pointerY = state.height * 0.35;
       state.paddle.x = state.width / 2 - state.paddle.w / 2;
     }
 
@@ -377,13 +397,34 @@
       overlay.classList.remove("is-visible");
     }
 
-    function start() {
+    function shoot() {
       unlockAudio();
       if (state.lives <= 0) resetGame();
+      if (!state.shotReady || state.balls.length > 0) return;
+      const origin = shooterOrigin();
+      const aimX = state.pointerX ?? origin.x;
+      const aimY = state.pointerY ?? origin.y - 160;
+      let dx = aimX - origin.x;
+      let dy = aimY - origin.y;
+      if (dy > -24) dy = -24;
+      const len = Math.hypot(dx, dy) || 1;
+      const speed = 510 + state.level * 12;
+      state.balls = [{
+        x: origin.x,
+        y: origin.y,
+        r: state.ball.r,
+        vx: (dx / len) * speed,
+        vy: (dy / len) * speed
+      }];
+      state.shotReady = false;
       state.running = true;
       state.paused = false;
       hideMessage();
       state.last = performance.now();
+    }
+
+    function shooterOrigin() {
+      return { x: state.width / 2, y: state.height - 42 };
     }
 
     function togglePause() {
@@ -397,16 +438,9 @@
     }
 
     function update(dt) {
-      const paddle = state.paddle;
-
       state.wideTimer = Math.max(0, state.wideTimer - dt);
       state.slowTimer = Math.max(0, state.slowTimer - dt);
       updateHud();
-      paddle.w = Math.max(86, Math.min(state.wideTimer > 0 ? 190 : 138, state.width * (state.wideTimer > 0 ? 0.26 : 0.18)));
-      if (state.keys.has("ArrowLeft") || state.keys.has("a")) paddle.x -= paddle.speed * dt;
-      if (state.keys.has("ArrowRight") || state.keys.has("d")) paddle.x += paddle.speed * dt;
-      if (state.pointerX !== null) paddle.x += (state.pointerX - paddle.w / 2 - paddle.x) * Math.min(1, dt * 18);
-      paddle.x = clamp(paddle.x, 12, state.width - paddle.w - 12);
 
       for (const ball of state.balls) moveBall(ball, dt);
       state.balls = state.balls.filter((ball) => ball.y - ball.r <= state.height);
@@ -419,26 +453,10 @@
         return p.life > 0;
       });
 
-      state.powerups = state.powerups.filter((powerup) => {
-        powerup.y += powerup.vy * dt;
-        powerup.spin += dt * 5;
-        if (
-          powerup.x > paddle.x &&
-          powerup.x < paddle.x + paddle.w &&
-          powerup.y + powerup.h / 2 > paddle.y &&
-          powerup.y - powerup.h / 2 < paddle.y + paddle.h
-        ) {
-          applyPowerup(powerup);
-          return false;
-        }
-        return powerup.y - powerup.h < state.height;
-      });
-
       if (state.balls.length === 0) {
         state.lives -= 1;
         playLaugh();
         updateHud();
-        state.running = false;
         if (state.lives <= 0) {
           showMessage("Face Wins");
         }
@@ -450,8 +468,8 @@
     }
 
     function moveBall(ball, dt) {
-      const paddle = state.paddle;
       const pace = state.slowTimer > 0 ? 0.74 : 1;
+      ball.vy += 380 * dt;
       ball.x += ball.vx * dt * pace;
       ball.y += ball.vy * dt * pace;
 
@@ -466,20 +484,6 @@
       if (ball.y - ball.r < 0) {
         ball.y = ball.r;
         ball.vy *= -1;
-      }
-
-      if (
-        ball.vy > 0 &&
-        ball.x > paddle.x &&
-        ball.x < paddle.x + paddle.w &&
-        ball.y + ball.r > paddle.y &&
-        ball.y - ball.r < paddle.y + paddle.h
-      ) {
-        const hit = (ball.x - (paddle.x + paddle.w / 2)) / (paddle.w / 2);
-        const speed = Math.hypot(ball.vx, ball.vy) * 1.015;
-        ball.vx = hit * speed * 0.82;
-        ball.vy = -Math.sqrt(Math.max(speed * speed - ball.vx * ball.vx, 220));
-        ball.y = paddle.y - ball.r - 1;
       }
 
       for (const brick of state.bricks) {
@@ -530,7 +534,7 @@
     function maybePowerup(brick) {
       if (Math.random() > 0.65) return;
       const type = powerupTypes[Math.floor(Math.random() * powerupTypes.length)];
-      state.powerups.push({
+      applyPowerup({
         ...type,
         x: brick.x + brick.w / 2,
         y: brick.y + brick.h / 2,
@@ -542,7 +546,12 @@
     }
 
     function applyPowerup(powerup) {
-      if (powerup.effect === "wide") state.wideTimer = 10;
+      if (powerup.effect === "wide") {
+        state.wideTimer = 10;
+        state.balls.forEach((ball) => {
+          ball.r = Math.min(ball.r * 1.35, 18);
+        });
+      }
       if (powerup.effect === "slow") state.slowTimer = 8;
       if (powerup.effect === "life") {
         state.lives = Math.min(9, state.lives + 1);
@@ -628,9 +637,9 @@
       state.bricks.forEach((brick) => {
         if (!brick.dead) drawFace(brick.x, brick.y, brick.w, brick.h, brick.hits > 0);
       });
-      drawPowerups();
-      drawPaddle();
+      drawLauncher();
       state.balls.forEach(drawBall);
+      if (state.shotReady) drawAim();
       drawParticles();
     }
 
@@ -681,17 +690,48 @@
       ctx.stroke();
     }
 
-    function drawPaddle() {
-      const p = state.paddle;
-      const gradient = ctx.createLinearGradient(p.x, p.y, p.x + p.w, p.y);
-      gradient.addColorStop(0, "#67d8bf");
-      gradient.addColorStop(0.5, "#fff2c2");
-      gradient.addColorStop(1, "#f2a65a");
-      ctx.fillStyle = gradient;
-      roundedRect(p.x, p.y, p.w, p.h, 8);
+    function drawLauncher() {
+      const origin = shooterOrigin();
+      ctx.save();
+      ctx.translate(origin.x, origin.y + 8);
+      ctx.fillStyle = "rgba(88, 55, 30, 0.88)";
+      roundedRect(-42, 8, 84, 20, 8);
       ctx.fill();
-      ctx.fillStyle = "rgba(255,255,255,0.28)";
-      ctx.fillRect(p.x + 10, p.y + 3, p.w - 20, 3);
+      ctx.fillStyle = "#e9c76a";
+      ctx.beginPath();
+      ctx.moveTo(-18, 12);
+      ctx.lineTo(0, -22);
+      ctx.lineTo(18, 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      if (state.shotReady) drawBall({ x: origin.x, y: origin.y, r: state.ball.r });
+    }
+
+    function drawAim() {
+      const origin = shooterOrigin();
+      const aimX = state.pointerX ?? origin.x;
+      const aimY = state.pointerY ?? origin.y - 160;
+      let dx = aimX - origin.x;
+      let dy = aimY - origin.y;
+      if (dy > -24) dy = -24;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len;
+      const uy = dy / len;
+      ctx.save();
+      ctx.strokeStyle = "rgba(255, 242, 194, 0.78)";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 10]);
+      ctx.beginPath();
+      ctx.moveTo(origin.x, origin.y);
+      ctx.lineTo(origin.x + ux * 210, origin.y + uy * 210);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "rgba(255, 242, 194, 0.95)";
+      ctx.beginPath();
+      ctx.arc(origin.x + ux * 210, origin.y + uy * 210, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
 
     function drawBall(b) {
@@ -853,20 +893,43 @@
     window.addEventListener("keydown", (event) => {
       if (event.key === " " || event.key === "Enter") {
         event.preventDefault();
-        start();
+        shoot();
       }
       if (event.key === "Escape") togglePause();
       state.keys.add(event.key);
     });
     window.addEventListener("keyup", (event) => state.keys.delete(event.key));
-    canvas.addEventListener("pointermove", (event) => {
+    function setPointerAim(event) {
       const rect = canvas.getBoundingClientRect();
       state.pointerX = event.clientX - rect.left;
+      state.pointerY = event.clientY - rect.top;
+    }
+
+    canvas.addEventListener("pointermove", (event) => {
+      if (event.pointerType === "touch" && !state.dragging) return;
+      setPointerAim(event);
     });
     canvas.addEventListener("pointerleave", () => {
-      state.pointerX = null;
+      if (!state.dragging && !state.shotReady) state.pointerX = null;
     });
-    canvas.addEventListener("pointerdown", start);
+    canvas.addEventListener("pointerup", (event) => {
+      setPointerAim(event);
+      state.dragging = false;
+      if (canvas.hasPointerCapture?.(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+      shoot();
+    });
+    canvas.addEventListener("pointercancel", (event) => {
+      state.dragging = false;
+      if (canvas.hasPointerCapture?.(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    });
+    canvas.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+    });
+    canvas.addEventListener("pointerdown", (event) => {
+      state.dragging = true;
+      canvas.setPointerCapture?.(event.pointerId);
+      setPointerAim(event);
+    });
     canvas.addEventListener("dragover", (event) => event.preventDefault());
     canvas.addEventListener("drop", (event) => {
       event.preventDefault();
